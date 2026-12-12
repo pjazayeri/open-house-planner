@@ -125,7 +125,7 @@ function localApis(): Plugin {
               FROM listings l
               LEFT JOIN LATERAL (
                 SELECT start_raw, end_raw FROM open_houses
-                WHERE address_key = l.address_key AND start_ts IS NOT NULL AND start_ts > now()
+                WHERE address_key = l.address_key AND start_ts IS NOT NULL AND coalesce(end_ts, start_ts) > now()
                 ORDER BY start_ts ASC LIMIT 1
               ) o ON true
               WHERE l.address_key = ANY(${addressKeys}) AND l.raw IS NOT NULL` as { address_key: string; raw: Record<string, string>; start_raw: string | null; end_raw: string | null }[];
@@ -138,7 +138,7 @@ function localApis(): Plugin {
         const rows = await sql`
           SELECT DISTINCT ON (address_key) address_key, start_raw, end_raw, mls_id
           FROM open_houses
-          WHERE start_ts IS NOT NULL AND start_ts > now()
+          WHERE start_ts IS NOT NULL AND coalesce(end_ts, start_ts) > now()
           ORDER BY address_key, start_ts ASC`;
         const openHouses: Record<string, { start: string; end: string | null; mlsId: string | null }> = {};
         for (const r of rows as { address_key: string; start_raw: string; end_raw: string | null; mls_id: string | null }[]) {
@@ -151,7 +151,7 @@ function localApis(): Plugin {
           const full = await sql`
             SELECT DISTINCT ON (l.address_key) l.address_key, l.raw, o.start_raw, o.end_raw
             FROM open_houses o JOIN listings l USING (address_key)
-            WHERE o.start_ts IS NOT NULL AND o.start_ts > now() AND l.raw IS NOT NULL
+            WHERE o.start_ts IS NOT NULL AND coalesce(o.end_ts, o.start_ts) > now() AND l.raw IS NOT NULL
             ORDER BY l.address_key, o.start_ts ASC` as { address_key: string; raw: Record<string, string>; start_raw: string; end_raw: string | null }[];
           catalog = full.map((r) => ({
             addressKey: r.address_key,

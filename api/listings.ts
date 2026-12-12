@@ -138,7 +138,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         FROM listings l
         LEFT JOIN LATERAL (
           SELECT start_raw, end_raw FROM open_houses
-          WHERE address_key = l.address_key AND start_ts IS NOT NULL AND start_ts > now()
+          WHERE address_key = l.address_key AND start_ts IS NOT NULL AND coalesce(end_ts, start_ts) > now()
           ORDER BY start_ts ASC LIMIT 1
         ) o ON true
         WHERE l.address_key = ANY(${addressKeys}) AND l.raw IS NOT NULL
@@ -156,11 +156,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  // Soonest still-upcoming open house per address.
+  // Soonest open house per address that has not ended yet — one in progress
+  // right now (started at 2, ends at 4) still counts. Filtering on start_ts
+  // dropped every in-progress open house the moment it began.
   const rows = (await sql`
     SELECT DISTINCT ON (address_key) address_key, start_raw, end_raw, mls_id
     FROM open_houses
-    WHERE start_ts IS NOT NULL AND start_ts > now()
+    WHERE start_ts IS NOT NULL AND coalesce(end_ts, start_ts) > now()
     ORDER BY address_key, start_ts ASC
   `) as { address_key: string; start_raw: string; end_raw: string | null; mls_id: string | null }[];
 
@@ -178,7 +180,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       SELECT DISTINCT ON (l.address_key) l.address_key, l.raw, o.start_raw, o.end_raw
       FROM open_houses o
       JOIN listings l USING (address_key)
-      WHERE o.start_ts IS NOT NULL AND o.start_ts > now() AND l.raw IS NOT NULL
+      WHERE o.start_ts IS NOT NULL AND coalesce(o.end_ts, o.start_ts) > now() AND l.raw IS NOT NULL
       ORDER BY l.address_key, o.start_ts ASC
     `) as { address_key: string; raw: Record<string, string>; start_raw: string; end_raw: string | null }[];
     catalog = full.map((r) => ({
