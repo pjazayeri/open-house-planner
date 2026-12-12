@@ -130,6 +130,53 @@ describe("calcBuyVsRent", () => {
     expect(r.monthlyBuyPremium).toBeCloseTo(r.netMonthlyOwnershipCost - 5_000, 2);
   });
 
+  describe("hold period (round-trip transaction costs)", () => {
+    const HOLD: TimeSeriesParams = { holdYears: 5, buyerClosingCostPct: 1, sellerCostPct: 6, rentInflationPct: 3, costInflationPct: 3 };
+
+    it("without a hold: no transaction cost, headline = year-1 snapshot", () => {
+      const r = calcBuyVsRent(listing(), PARAMS);
+      expect(r.monthlyTransactionCost).toBe(0);
+      expect(r.holdYears).toBeNull();
+      expect(r.holdMonthlyPremium).toBe(r.monthlyBuyPremium);
+    });
+
+    it("spreads buyer closing + seller costs on the appreciated sale price over the hold", () => {
+      const p = { ...PARAMS, appreciationRatePct: 2 };
+      const r = calcBuyVsRent(listing({ price: 1_000_000 }), p, undefined, HOLD);
+      const salePrice = 1_000_000 * Math.pow(1.02, 5);
+      expect(r.monthlyTransactionCost).toBeCloseTo((10_000 + salePrice * 0.06) / 60, 2);
+      const bare = calcBuyVsRent(listing({ price: 1_000_000 }), p);
+      expect(r.effectiveMonthlyOwnershipCost).toBeCloseTo(bare.effectiveMonthlyOwnershipCost + r.monthlyTransactionCost, 2);
+      expect(r.netMonthlyOwnershipCost).toBeCloseTo(bare.netMonthlyOwnershipCost + r.monthlyTransactionCost, 2);
+    });
+
+    it("holdMonthlyPremium = Time Analysis verdict ÷ months held", () => {
+      const l = listing({ price: 1_000_000, monthlyRent: 5_000 });
+      const r = calcBuyVsRent(l, PARAMS, 5_500, HOLD);
+      const end = calcTimeSeries(l, PARAMS, HOLD, 5_500).at(-1)!;
+      expect(r.holdYears).toBe(5);
+      expect(r.holdMonthlyPremium).toBeCloseTo((end.netBuyCost - end.cumulativeRentCost) / 60, 6);
+    });
+
+    // Regression: 3018 Pine St showed "−$1,729/mo savings" while the 5-yr
+    // Time Analysis said buying saved only $28.8k (≈ $480/mo) — the monthly
+    // headline ignored ~$89k of buying & selling costs.
+    it("headline matches the hold verdict, not the rosier year-1 snapshot", () => {
+      const price = 1_295_000;
+      const l = listing({ price, propertyTax: price * 0.011, insurance: 162 * 12, annualHoa: 259 * 12, maintenance: 245 * 12 });
+      const p: MortgageParams = {
+        downPaymentPct: 865_060 / price, annualRatePct: 2_332 / 429_940 * 1_200, termYears: 15,
+        opportunityReturnPct: 4.5, includePrincipal: false, marginalTaxRatePct: 32, appreciationRatePct: 2,
+        saltHeadroomAnnual: 10_000, buyerClosingCostPct: 0.25,
+      };
+      const hold: TimeSeriesParams = { holdYears: 5, buyerClosingCostPct: 0.25, sellerCostPct: 6, rentInflationPct: 3, costInflationPct: 3 };
+      const snapshotOnly = calcBuyVsRent(l, p, 6_000);
+      const r = calcBuyVsRent(l, p, 6_000, hold);
+      expect(snapshotOnly.monthlyBuyPremium).toBeCloseTo(-1_729, -1);
+      expect(r.holdMonthlyPremium).toBeCloseTo(-28_839 / 60, 0);
+    });
+  });
+
   it("rentOverride takes precedence over the listing's estimated rent", () => {
     const r = calcBuyVsRent(listing({ monthlyRent: 5_000 }), PARAMS, 7_500);
     expect(r.estimatedMonthlyRent).toBe(7_500);

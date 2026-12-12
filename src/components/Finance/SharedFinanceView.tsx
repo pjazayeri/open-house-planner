@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { calcBuyVsRent } from "../../utils/mortgageCalc";
 import { recalcCapRateWithRent } from "../../utils/capRate";
-import { mortgageParamsFrom, type FinanceShareSnapshot } from "../../utils/financeShare";
+import { holdParamsFrom, mortgageParamsFrom, type FinanceShareSnapshot } from "../../utils/financeShare";
 import { DetailPanel } from "./FinancePage";
 import "./FinancePage.css";
 import "./SharedFinanceView.css";
@@ -26,7 +26,7 @@ export function SharedFinanceView({ snapshot }: { snapshot: FinanceShareSnapshot
     [shared, holdYears, buyerClosingPct, sellerCostPct, rentInflationPct],
   );
   const result = useMemo(
-    () => calcBuyVsRent(listing, mortgageParamsFrom(inputs), rentOverride ?? undefined),
+    () => calcBuyVsRent(listing, mortgageParamsFrom(inputs), rentOverride ?? undefined, holdParamsFrom(inputs)),
     [listing, inputs, rentOverride],
   );
   const effectiveCapRate = rentOverride !== null
@@ -97,7 +97,7 @@ export function SharedFinanceView({ snapshot }: { snapshot: FinanceShareSnapshot
           termYears={shared.termYears}
           oppReturnPct={shared.oppReturnPct}
           taxRatePct={shared.taxRatePct}
-          appreciationPct={shared.appreciationPct}
+          appreciationPct={shared.includeAppreciation ? shared.appreciationPct : 0}
           saltHeadroom={shared.saltHeadroomK}
           includePrincipal={shared.includePrincipal}
           rentOverride={rentOverride}

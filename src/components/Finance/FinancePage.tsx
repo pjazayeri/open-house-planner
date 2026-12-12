@@ -12,7 +12,7 @@ import { matchesListingSearch } from "../../utils/listingSearch";
 import { thumbnailUrl } from "../../utils/thumbnailUrl";
 import "./FinancePage.css";
 import { useRentEstimates, type RentEstimate } from "../../hooks/useRentEstimates";
-import { ANALYSIS_SHARE_PREFIX, buildFinanceShare, mortgageParamsFrom, type FinanceInputs } from "../../utils/financeShare";
+import { ANALYSIS_SHARE_PREFIX, buildFinanceShare, holdParamsFrom, mortgageParamsFrom, type FinanceInputs } from "../../utils/financeShare";
 
 interface FinancePageProps {
   allListings: Listing[];
@@ -397,7 +397,7 @@ function cocClass(coc: number): string {
 }
 
 function ListItem({ listing, result, effectiveCapRate, selected, isFavorite, onToggleFavorite, onClick }: ListItemProps) {
-  const accent = accentClass(result.monthlyBuyPremium, effectiveCapRate);
+  const accent = accentClass(result.holdMonthlyPremium, effectiveCapRate);
   const coc = result.cashOnCashReturnPct;
   return (
     <div className={`fp-list-item ${accent} ${selected ? "selected" : ""}`} onClick={onClick}>
@@ -407,8 +407,11 @@ function ListItem({ listing, result, effectiveCapRate, selected, isFavorite, onT
           {formatPrice(listing.price)} · {formatBedsBaths(listing.beds, listing.baths)}
         </div>
         <div className="fp-li-bottom">
-          <span className={`fp-li-premium ${premiumClass(result.monthlyBuyPremium)}`}>
-            {premiumLabel(result.monthlyBuyPremium)}
+          <span
+            className={`fp-li-premium ${premiumClass(result.holdMonthlyPremium)}`}
+            title={result.holdYears ? `Average per month over a ${result.holdYears}-yr hold, incl. buying & selling costs` : undefined}
+          >
+            {premiumLabel(result.holdMonthlyPremium)}
           </span>
           <span className={`fp-li-coc ${cocClass(coc)}`} title="Cash-on-cash return">
             {coc >= 0 ? "+" : ""}{coc.toFixed(1)}% CoC
@@ -553,7 +556,7 @@ export function DetailPanel({ listing, result, effectiveCapRate, downPct, ratePc
     { holdYears, buyerClosingCostPct: buyerClosingPct, sellerCostPct, rentInflationPct, costInflationPct: rentInflationPct },
     rentOverride ?? undefined,
   ), [listing, params, holdYears, buyerClosingPct, sellerCostPct, rentInflationPct, rentOverride]);
-  const accent = accentClass(result.monthlyBuyPremium, effectiveCapRate);
+  const accent = accentClass(result.holdMonthlyPremium, effectiveCapRate);
   const b = listing.capRateBreakdown;
 
   // ── Tooltip text per row ──────────────────────────────────────
@@ -670,12 +673,40 @@ export function DetailPanel({ listing, result, effectiveCapRate, downPct, ratePc
     `Set to 0 to exclude.`,
   ].join("\n");
 
-  const tipBuyPremium = [
-    `Net cost − Est. rent`,
-    `${fmtDollar(result.netMonthlyOwnershipCost)} − ${fmtDollar(result.estimatedMonthlyRent)}`,
-    result.monthlyBuyPremium >= 0
+  const holdEnd = timeSeries.find((p) => p.year === holdYears) ?? timeSeries[timeSeries.length - 1];
+  const holdMonths = (holdEnd?.year ?? 0) * 12;
+  const tipBuyPremium = holdEnd && holdMonths > 0 ? [
+    `Average per month over a ${holdEnd.year}-yr hold — the`,
+    `Time Analysis verdict spread across ${holdMonths} months:`,
+    ``,
+    `  (Buy net cost − Total rent cost) ÷ ${holdMonths}`,
+    `  (${fmtDollar(holdEnd.netBuyCost)} − ${fmtDollar(holdEnd.cumulativeRentCost)}) ÷ ${holdMonths}`,
+    `  = ${fmtDollar(result.holdMonthlyPremium)}/mo`,
+    ``,
+    `Includes buying & selling costs, the shrinking loan`,
+    `interest, compounding opportunity cost and rent growth.`,
+    ``,
+    `Year-1 snapshot (Net cost − Est. rent):`,
+    `  ${fmtDollar(result.netMonthlyOwnershipCost)} − ${fmtDollar(result.estimatedMonthlyRent)} = ${fmtDollar(result.monthlyBuyPremium)}/mo`,
+    ``,
+    result.holdMonthlyPremium >= 0
       ? `Positive = buying costs more than renting`
       : `Negative = buying is cheaper than renting`,
+  ].join("\n") : [
+    `Net cost − Est. rent`,
+    `${fmtDollar(result.netMonthlyOwnershipCost)} − ${fmtDollar(result.estimatedMonthlyRent)}`,
+  ].join("\n");
+
+  const tipTransaction = [
+    `One-time costs of buying and later selling, spread`,
+    `over the ${holdYears}-yr hold (set in Time Analysis):`,
+    ``,
+    `  Buyer closing (${buyerClosingPct}% of price):  ${fmtDollar(listing.price * buyerClosingPct / 100)}`,
+    ...(holdEnd ? [`  Seller costs (${sellerCostPct}% of ${fmtDollar(holdEnd.homeValue)}): ${fmtDollar(holdEnd.homeValue * sellerCostPct / 100)}`] : []),
+    `  ÷ ${holdMonths} months = ${fmtDollar(result.monthlyTransactionCost)}/mo`,
+    ``,
+    `Renting has no equivalent cost. A shorter hold`,
+    `spreads them over fewer months.`,
   ].join("\n");
 
   // ── Totals tooltips: itemized component breakdown ──────────────
@@ -802,11 +833,17 @@ export function DetailPanel({ listing, result, effectiveCapRate, downPct, ratePc
           <Tip tip={tipTotalOwn}>{fmtMo(result.totalMonthlyOwnershipCost)}</Tip>
         </div>
 
-        <div className="fp-bd-section">Plus opportunity cost</div>
+        <div className="fp-bd-section">Plus opportunity &amp; transaction costs</div>
         <div className="fp-bd-row soft">
           <span className="fp-bd-label">+ Opportunity cost</span>
           <Tip tip={tipOpp}>{fmtMo(result.opportunityCostMonthly)}</Tip>
         </div>
+        {result.monthlyTransactionCost > 0 && (
+          <div className="fp-bd-row soft">
+            <span className="fp-bd-label">+ Buying &amp; selling costs (÷{holdYears} yr)</span>
+            <Tip tip={tipTransaction}>{fmtMo(result.monthlyTransactionCost)}</Tip>
+          </div>
+        )}
         <div className="fp-bd-row effective">
           <span className="fp-bd-label">Effective cost</span>
           <Tip tip={tipEffective}>{fmtMo(result.effectiveMonthlyOwnershipCost)}</Tip>
@@ -898,10 +935,12 @@ export function DetailPanel({ listing, result, effectiveCapRate, downPct, ratePc
           </div>
         )}
         <hr className="fp-divider" />
-        <div className={`fp-bd-row ${premiumClass(result.monthlyBuyPremium)}`}>
-          <span className="fp-bd-label">Buy premium</span>
+        <div className={`fp-bd-row ${premiumClass(result.holdMonthlyPremium)}`}>
+          <span className="fp-bd-label">
+            Buy premium{result.holdYears ? ` (${result.holdYears}-yr avg)` : ""}
+          </span>
           <Tip tip={tipBuyPremium}>
-            <span className="fp-bd-val--lg">{premiumLabel(result.monthlyBuyPremium)}</span>
+            <span className="fp-bd-val--lg">{premiumLabel(result.holdMonthlyPremium)}</span>
           </Tip>
         </div>
         <div className={`fp-bd-row ${cocClass(result.cashOnCashReturnPct)}`}>
@@ -1151,10 +1190,11 @@ export function FinancePage({ allListings, initialSelectedId, priorityIds, toggl
     [downPct, rate, termYears, oppReturnPct, taxRatePct, appreciationPct, includeAppreciation, saltHeadroom, includePrincipal, holdYears, buyerClosingPct, sellerCostPct, rentInflationPct]
   );
   const params = useMemo(() => mortgageParamsFrom(inputs), [inputs]);
+  const holdParams = useMemo(() => holdParamsFrom(inputs), [inputs]);
 
   const listingsWithResults = useMemo(() => {
     return allListings.map((l) => {
-      const result = calcBuyVsRent(l, params, rentOverrides[l.id]);
+      const result = calcBuyVsRent(l, params, rentOverrides[l.id], holdParams);
       // Effective cap rate uses the user's rent override when present so the
       // badge tracks the rent input field. Falls back to listing.capRate.
       const effectiveCapRate = rentOverrides[l.id] !== undefined
@@ -1162,7 +1202,7 @@ export function FinancePage({ allListings, initialSelectedId, priorityIds, toggl
         : l.capRate;
       return { listing: l, result, effectiveCapRate };
     });
-  }, [allListings, params, rentOverrides]);
+  }, [allListings, params, holdParams, rentOverrides]);
 
   // Redfin exports "price upon request" rows with a blank PRICE. Every
   // finance metric divides by or scales with price, so those rows would
@@ -1192,7 +1232,7 @@ export function FinancePage({ allListings, initialSelectedId, priorityIds, toggl
         case "cost":    return a.result.effectiveMonthlyOwnershipCost - b.result.effectiveMonthlyOwnershipCost;
         case "coc":     return b.result.cashOnCashReturnPct - a.result.cashOnCashReturnPct;
         case "premium":
-        default:        return a.result.monthlyBuyPremium - b.result.monthlyBuyPremium;
+        default:        return a.result.holdMonthlyPremium - b.result.holdMonthlyPremium;
       }
     });
   }, [listingsWithResults, sortKey, searchQuery, selectedZone, showFavoritesOnly, priorityIds]);
@@ -1446,7 +1486,7 @@ export function FinancePage({ allListings, initialSelectedId, priorityIds, toggl
               termYears={termYears}
               oppReturnPct={oppReturnPct}
               taxRatePct={taxRatePct}
-              appreciationPct={appreciationPct}
+              appreciationPct={params.appreciationRatePct}
               saltHeadroom={saltHeadroom}
               includePrincipal={includePrincipal}
               rentOverride={rentOverrides[selectedEntry.listing.id] ?? null}

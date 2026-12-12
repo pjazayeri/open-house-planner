@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { SharedFinanceView } from "./SharedFinanceView";
 import { DetailPanel } from "./FinancePage";
-import { buildFinanceShare, mortgageParamsFrom, parseFinanceShare } from "../../utils/financeShare";
+import { buildFinanceShare, holdParamsFrom, mortgageParamsFrom, parseFinanceShare } from "../../utils/financeShare";
 import { calcBuyVsRent } from "../../utils/mortgageCalc";
 import { makeListing, INPUTS } from "../../utils/financeShare.fixtures";
 
@@ -27,8 +27,11 @@ describe("SharedFinanceView", () => {
     expect(screen.getByText("7.11% · 30-yr fixed")).toBeTruthy();
     expect(screen.getByText(/Shared Nov 16, 2026/)).toBeTruthy();
 
-    const expected = calcBuyVsRent(snap.listing, mortgageParamsFrom(INPUTS), 6980);
+    const expected = calcBuyVsRent(snap.listing, mortgageParamsFrom(INPUTS), 6980, holdParamsFrom(INPUTS));
     expect(screen.getByText(`${money(expected.netMonthlyOwnershipCost)} / mo`)).toBeTruthy();
+    // Headline is the hold-period average, matching the Time Analysis verdict.
+    expect(screen.getByText(`${expected.holdMonthlyPremium >= 0 ? "+" : "−"}${money(expected.holdMonthlyPremium)} / mo${expected.holdMonthlyPremium >= 0 ? "" : " savings"}`)).toBeTruthy();
+    expect(screen.getByText(`Buy premium (${INPUTS.holdYears}-yr avg)`)).toBeTruthy();
     expect((screen.getByTitle("Override estimated rent") as HTMLInputElement).value).toBe("6980");
   });
 

@@ -1,5 +1,5 @@
 import type { Listing } from "../types";
-import type { MortgageParams } from "./mortgageCalc";
+import type { MortgageParams, TimeSeriesParams } from "./mortgageCalc";
 import type { RentEstimate } from "../hooks/useRentEstimates";
 
 /** Hash prefix for a shared single-property finance analysis (public, no sign-in). */
@@ -37,6 +37,21 @@ export function mortgageParamsFrom(i: FinanceInputs): MortgageParams {
     appreciationRatePct: i.includeAppreciation ? i.appreciationPct : 0,
     saltHeadroomAnnual: i.saltHeadroomK * 1000,
     buyerClosingCostPct: i.buyerClosingPct,
+  };
+}
+
+/**
+ * TimeSeriesParams for the hold-period analysis. Shared by the Finance list,
+ * the detail panel's Time Analysis and the shared-link view, so the headline
+ * "Buy premium (N-yr avg)" always equals the Time Analysis verdict ÷ months.
+ */
+export function holdParamsFrom(i: FinanceInputs): TimeSeriesParams {
+  return {
+    holdYears: i.holdYears,
+    buyerClosingCostPct: i.buyerClosingPct,
+    sellerCostPct: i.sellerCostPct,
+    rentInflationPct: i.rentInflationPct,
+    costInflationPct: i.rentInflationPct,
   };
 }
 

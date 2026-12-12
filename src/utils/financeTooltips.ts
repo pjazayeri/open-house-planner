@@ -32,16 +32,26 @@ export function totalOwnCostTooltip(result: BuyVsRentResult, includePrincipal: b
  * the down payment.
  */
 export function effectiveCostTooltip(result: BuyVsRentResult, oppReturnPct: number): string {
-  return [
+  const lines = [
     `Total own cost plus the opportunity cost of the`,
     `down payment + closing costs (what that cash`,
-    `would earn if it stayed invested).`,
+    `would earn if it stayed invested)`,
+  ];
+  if (result.monthlyTransactionCost > 0) {
+    lines.push(`and the buying & selling costs spread over the hold.`);
+  } else {
+    lines[lines.length - 1] += ".";
+  }
+  lines.push(
     ``,
     `  Total own cost:              ${fmtMo(result.totalMonthlyOwnershipCost)}`,
     `+ Opp. cost (${oppReturnPct}% return):    ${fmtMo(result.opportunityCostMonthly)}`,
-    ``,
-    `  = ${fmtMo(result.effectiveMonthlyOwnershipCost)}`,
-  ].join("\n");
+  );
+  if (result.monthlyTransactionCost > 0) {
+    lines.push(`+ Buying & selling costs:     ${fmtMo(result.monthlyTransactionCost)}`);
+  }
+  lines.push(``, `  = ${fmtMo(result.effectiveMonthlyOwnershipCost)}`);
+  return lines.join("\n");
 }
 
 /**

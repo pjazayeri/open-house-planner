@@ -29,6 +29,8 @@ export interface BuyVsRentResult {
   monthlyMaintenance: number;
   totalMonthlyOwnershipCost: number;  // respects includePrincipal
   opportunityCostMonthly: number;
+  /** Buyer closing + seller costs at sale, spread over the hold (0 without a hold). */
+  monthlyTransactionCost: number;
   effectiveMonthlyOwnershipCost: number;
   monthlyTaxSavings: number;        // mortgage interest deduction benefit (interest under the $750k cap only)
   deductibleInterestFraction: number; // share of interest under MORTGAGE_INTEREST_DEDUCTION_CAP (1 = all of it)
@@ -36,7 +38,16 @@ export interface BuyVsRentResult {
   monthlyAppreciation: number;       // equity gain from property appreciation
   netMonthlyOwnershipCost: number;   // effective − taxSavings − propTaxSavings − appreciation
   estimatedMonthlyRent: number;
-  monthlyBuyPremium: number;    // net cost − rent
+  monthlyBuyPremium: number;    // year-1 snapshot: net cost − rent
+  /**
+   * The headline buy-vs-rent figure: (net cost of buying − rent paid) over the
+   * hold, ÷ months held — exactly the Time Analysis verdict, per month.
+   * Positive = buying costs more. Unlike the year-1 snapshot it reflects the
+   * amortizing loan, compounding opportunity cost and rent/cost inflation.
+   * Equals monthlyBuyPremium when no hold is given.
+   */
+  holdMonthlyPremium: number;
+  holdYears: number | null;
   cashOnCashReturnPct: number;  // annual pre-tax cash flow / total cash invested × 100
   annualCashFlow: number;       // rent − vacancy − management − (P&I + all opex) × 12
   annualVacancy: number;        // vacancy allowance at the cap-rate model's rate (5%)
@@ -161,7 +172,13 @@ export function calcTimeSeries(
   return points;
 }
 
-export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOverride?: number): BuyVsRentResult {
+/**
+ * `hold` adds the round-trip transaction costs (spread over the hold) to the
+ * monthly breakdown and computes holdMonthlyPremium from calcTimeSeries.
+ * Without it the result is the bare year-1 snapshot (no buy/sell costs) —
+ * which makes buying look far cheaper than it is, so UI callers pass it.
+ */
+export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOverride?: number, hold?: TimeSeriesParams): BuyVsRentResult {
   const { downPaymentPct, annualRatePct, termYears, opportunityReturnPct, includePrincipal, marginalTaxRatePct, appreciationRatePct, saltHeadroomAnnual, buyerClosingCostPct } = params;
   const { price, capRateBreakdown } = listing;
 
@@ -197,7 +214,17 @@ export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOver
   // Opportunity cost of the cash sunk at closing (down + closing costs),
   // first-year simple rate. calcTimeSeries compounds it over the hold.
   const opportunityCostMonthly = (totalCashInvested * opportunityReturnPct) / 100 / 12;
-  const effectiveMonthlyOwnershipCost = totalMonthlyOwnershipCost + opportunityCostMonthly;
+
+  // Round-trip transaction costs: buyer closing now + seller costs on the
+  // (appreciated) sale price at the end of the hold, spread over the hold.
+  const points = hold && hold.holdYears > 0 ? calcTimeSeries(listing, params, hold, rentOverride) : null;
+  const end = points?.[points.length - 1];
+  const holdMonths = hold && end ? end.year * 12 : 0;
+  const monthlyTransactionCost = hold && end && holdMonths > 0
+    ? (price * hold.buyerClosingCostPct / 100 + end.homeValue * hold.sellerCostPct / 100) / holdMonths
+    : 0;
+
+  const effectiveMonthlyOwnershipCost = totalMonthlyOwnershipCost + opportunityCostMonthly + monthlyTransactionCost;
 
   // Tax savings: mortgage interest is deductible if user itemizes — but only
   // on the first $750k of the loan.
@@ -212,6 +239,9 @@ export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOver
 
   const estimatedMonthlyRent = rentOverride ?? capRateBreakdown.monthlyRent;
   const monthlyBuyPremium = netMonthlyOwnershipCost - estimatedMonthlyRent;
+  const holdMonthlyPremium = end && holdMonths > 0
+    ? (end.netBuyCost - end.cumulativeRentCost) / holdMonths
+    : monthlyBuyPremium;
 
   // Cash-on-cash return: annual pre-tax cash flow / total cash invested.
   // Cash flow = rent − vacancy − management − P&I − all operating expenses
@@ -239,6 +269,7 @@ export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOver
     monthlyMaintenance,
     totalMonthlyOwnershipCost,
     opportunityCostMonthly,
+    monthlyTransactionCost,
     effectiveMonthlyOwnershipCost,
     monthlyTaxSavings,
     deductibleInterestFraction,
@@ -247,6 +278,8 @@ export function calcBuyVsRent(listing: Listing, params: MortgageParams, rentOver
     netMonthlyOwnershipCost,
     estimatedMonthlyRent,
     monthlyBuyPremium,
+    holdMonthlyPremium,
+    holdYears: end && holdMonths > 0 ? end.year : null,
     cashOnCashReturnPct,
     annualCashFlow,
     annualVacancy,
